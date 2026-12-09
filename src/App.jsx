@@ -603,7 +603,12 @@ function BottomSheet({ open, onClose, title, subtitle, isDark, children }) {
                         </div>
 
                         {/* Body */}
-                        <div className="overflow-y-auto p-5 space-y-4 custom-scroll">{children}</div>
+                        <div
+                            className="overflow-y-auto p-5 space-y-4 custom-scroll"
+                            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}
+                        >
+                            {children}
+                        </div>
                     </motion.div>
                 </div>
             )}
@@ -809,10 +814,14 @@ export default function App() {
 
     const isDark = theme === 'dark';
 
-    // Sync browser theme-color meta tag with current appearance
+    // Sync root/body background, color-scheme, and theme-color meta tag with current appearance
     useEffect(() => {
+        const bgColor = isDark ? '#0A0A0B' : '#F2F2F0';
+        document.documentElement.style.backgroundColor = bgColor;
+        document.body.style.backgroundColor = bgColor;
+        document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', isDark ? '#0A0A0B' : '#F2F2F0');
+        if (meta) meta.setAttribute('content', bgColor);
     }, [isDark]);
 
     const activeFriends = useMemo(() => friends.filter((f) => !f.archived), [friends]);
@@ -1317,7 +1326,8 @@ export default function App() {
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: -16, scale: 0.94 }}
                             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                            className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw]"
+                            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+                            className="fixed left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw]"
                         >
                             <div
                                 className={`flex items-center gap-2.5 px-4 py-2 rounded-full border backdrop-blur-xl shadow-xl font-mono-tech text-[11px] tracking-wider uppercase ${isDark
@@ -1337,7 +1347,8 @@ export default function App() {
 
                 {/* App Header */}
                 <header
-                    className={`sticky top-0 z-30 flex items-center justify-between px-5 pt-4 pb-3 backdrop-blur-xl border-b ${isDark
+                    style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+                    className={`sticky top-0 z-30 flex items-center justify-between px-5 pb-3 backdrop-blur-xl border-b ${isDark
                             ? 'bg-[#0A0A0B]/85 border-white/10'
                             : 'bg-[#F2F2F0]/85 border-black/10'
                         }`}
@@ -1382,7 +1393,14 @@ export default function App() {
                 </header>
 
                 {/* Main Content Area */}
-                <main className={`flex-1 px-4 pt-4 ${showInstallBanner ? 'pb-40' : 'pb-28'}`}>
+                <main
+                    className="flex-1 px-4 pt-4"
+                    style={{
+                        paddingBottom: showInstallBanner
+                            ? 'calc(env(safe-area-inset-bottom, 0px) + 156px)'
+                            : 'calc(env(safe-area-inset-bottom, 0px) + 112px)',
+                    }}
+                >
                     <AnimatePresence>
                         {demoMode && (
                             <motion.div
@@ -1390,7 +1408,8 @@ export default function App() {
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: -12, scale: 0.96 }}
                                 transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                                className="sticky top-[68px] z-20 flex justify-center mb-3"
+                                style={{ top: 'calc(env(safe-area-inset-top, 0px) + 68px)' }}
+                                className="sticky z-20 flex justify-center mb-3"
                             >
                                 <button
                                     type="button"
@@ -1508,7 +1527,7 @@ export default function App() {
                                                         type="date"
                                                         value={logDate}
                                                         onChange={(e) => e.target.value && setLogDate(e.target.value)}
-                                                        className="absolute inset-0 opacity-0 cursor-pointer"
+                                                        className="absolute inset-0 opacity-0 cursor-pointer text-base"
                                                     />
                                                 </label>
                                             </div>
@@ -1698,7 +1717,7 @@ export default function App() {
                                                 placeholder="Add note (e.g., Uber Go, Fuel, Toll)..."
                                                 value={logNote}
                                                 onChange={(e) => setLogNote(e.target.value)}
-                                                className={`w-full bg-transparent text-sm outline-none ${isDark ? 'text-white placeholder:text-zinc-500' : 'text-[#0A0A0B] placeholder:text-zinc-500'
+                                                className={`w-full bg-transparent text-base outline-none ${isDark ? 'text-white placeholder:text-zinc-500' : 'text-[#0A0A0B] placeholder:text-zinc-500'
                                                     }`}
                                             />
                                             <div className="flex flex-wrap gap-1.5 mt-2.5">
@@ -2661,7 +2680,8 @@ export default function App() {
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: 12, scale: 0.98 }}
                             transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                            className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-2rem)] max-w-[416px]"
+                            style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 86px)' }}
+                            className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-2rem)] max-w-[416px]"
                         >
                             <div
                                 className={`flex items-center justify-between gap-2 pl-3.5 pr-2 py-2 rounded-full border backdrop-blur-2xl shadow-xl ${isDark
@@ -2703,7 +2723,10 @@ export default function App() {
                 {/* ============================================================
             FLOATING GLASSMORPHIC BOTTOM DOCK
            ============================================================ */}
-                <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-[416px]">
+                <nav
+                    style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }}
+                    className="fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-[416px]"
+                >
                     <div
                         className={`grid grid-cols-4 p-1.5 rounded-full border backdrop-blur-2xl shadow-2xl ${isDark
                                 ? 'bg-[#141416]/85 border-white/15'
@@ -3160,7 +3183,7 @@ function EditTripSheet({ trip, onClose, friends, isDark, currencyObj, onError, o
                                 inputMode="decimal"
                                 value={amountStr}
                                 onChange={(e) => setAmountStr(sanitizeAmountInput(e.target.value))}
-                                className={`w-full px-3.5 py-2.5 rounded-2xl border font-mono-tech text-sm outline-none ${isDark
+                                className={`w-full px-3.5 py-2.5 rounded-2xl border font-mono-tech text-base outline-none ${isDark
                                         ? 'bg-[#1E1E22] border-white/10 text-white'
                                         : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                     }`}
@@ -3173,7 +3196,7 @@ function EditTripSheet({ trip, onClose, friends, isDark, currencyObj, onError, o
                                 type="date"
                                 value={date}
                                 onChange={(e) => e.target.value && setDate(e.target.value)}
-                                className={`w-full px-3.5 py-2.5 rounded-2xl border font-mono-tech text-xs outline-none ${isDark
+                                className={`w-full px-3.5 py-2.5 rounded-2xl border font-mono-tech text-base outline-none ${isDark
                                         ? 'bg-[#1E1E22] border-white/10 text-white'
                                         : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                     }`}
@@ -3242,7 +3265,7 @@ function EditTripSheet({ trip, onClose, friends, isDark, currencyObj, onError, o
                             value={note}
                             onChange={(e) => setNote(e.target.value)}
                             placeholder="Optional note..."
-                            className={`w-full px-3.5 py-2.5 rounded-2xl border text-sm outline-none ${isDark
+                            className={`w-full px-3.5 py-2.5 rounded-2xl border text-base outline-none ${isDark
                                     ? 'bg-[#1E1E22] border-white/10 text-white'
                                     : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                 }`}
@@ -3341,7 +3364,7 @@ function FriendModalSheet({
                             placeholder="e.g., Priya"
                             value={name}
                             onChange={(e) => setName(e.target.value)}
-                            className={`w-full px-3.5 py-2.5 rounded-2xl border text-sm outline-none ${isDark
+                            className={`w-full px-3.5 py-2.5 rounded-2xl border text-base outline-none ${isDark
                                     ? 'bg-[#1E1E22] border-white/10 text-white'
                                     : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                 }`}
@@ -3358,7 +3381,7 @@ function FriendModalSheet({
                             placeholder={getInitials(name || 'AA')}
                             value={initials}
                             onChange={(e) => setInitials(e.target.value.toUpperCase())}
-                            className={`w-full px-3.5 py-2.5 rounded-2xl border font-mono-tech text-sm uppercase text-center outline-none ${isDark
+                            className={`w-full px-3.5 py-2.5 rounded-2xl border font-mono-tech text-base uppercase text-center outline-none ${isDark
                                     ? 'bg-[#1E1E22] border-white/10 text-white'
                                     : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                 }`}
@@ -3551,7 +3574,7 @@ function SettingsSheet({
                             type="text"
                             value={presetInput}
                             onChange={(e) => setPresetInput(e.target.value)}
-                            className={`flex-1 px-3.5 py-2 rounded-2xl border font-mono-tech text-xs outline-none ${isDark
+                            className={`flex-1 min-w-0 px-3.5 py-2 rounded-2xl border font-mono-tech text-base outline-none ${isDark
                                     ? 'bg-[#1E1E22] border-white/10 text-white'
                                     : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                 }`}
@@ -3621,7 +3644,7 @@ function SettingsSheet({
                             placeholder="Or paste backup JSON here..."
                             value={pasteJson}
                             onChange={(e) => setPasteJson(e.target.value)}
-                            className={`flex-1 px-3 py-2 rounded-2xl border font-mono-tech text-[10px] outline-none ${isDark
+                            className={`flex-1 min-w-0 px-3 py-2 rounded-2xl border font-mono-tech text-base outline-none placeholder:text-xs ${isDark
                                     ? 'bg-[#1E1E22] border-white/10 text-white'
                                     : 'bg-[#F2F2F0] border-black/10 text-[#0A0A0B]'
                                 }`}
@@ -3835,7 +3858,10 @@ function OnboardingSheet({ open, isDark, initialCurrency, onComplete, onTryDemo,
                         </div>
 
                         {/* Body */}
-                        <div className="overflow-y-auto p-5 space-y-5 custom-scroll">
+                        <div
+                            className="overflow-y-auto p-5 space-y-5 custom-scroll"
+                            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}
+                        >
                             <AnimatePresence mode="wait">
                                 {step === 1 ? (
                                     <motion.div
@@ -3884,7 +3910,7 @@ function OnboardingSheet({ open, isDark, initialCurrency, onComplete, onTryDemo,
                                                         handleStep1Next();
                                                     }
                                                 }}
-                                                className={`w-full px-4 py-3 rounded-2xl border text-sm font-medium outline-none transition-colors ${isDark
+                                                className={`w-full px-4 py-3 rounded-2xl border text-base font-medium outline-none transition-colors ${isDark
                                                         ? 'bg-[#0A0A0B] border-white/15 text-white focus:border-[#D71921]'
                                                         : 'bg-[#F2F2F0] border-black/15 text-[#0A0A0B] focus:border-[#D71921]'
                                                     }`}
@@ -3995,7 +4021,7 @@ function OnboardingSheet({ open, isDark, initialCurrency, onComplete, onTryDemo,
                                                             setCrewChips((prev) => prev.slice(0, -1));
                                                         }
                                                     }}
-                                                    className={`flex-1 px-4 py-2.5 rounded-2xl border text-sm outline-none ${isDark
+                                                    className={`flex-1 min-w-0 px-4 py-2.5 rounded-2xl border text-base outline-none ${isDark
                                                             ? 'bg-[#0A0A0B] border-white/15 text-white focus:border-[#D71921]'
                                                             : 'bg-[#F2F2F0] border-black/15 text-[#0A0A0B] focus:border-[#D71921]'
                                                         }`}
