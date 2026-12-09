@@ -124,4 +124,8 @@ Co.Ride is **100% local-first**: there are no user accounts, no remote databases
 
 ## License
 
-MIT © 2026 [ArchitAgarwal-git](./LICENSE)
+MIT © 2026 [Archit Agarwal](./LICENSE)
+
+---
+
+Built by [Archit Agarwal](https://github.com/ArchitAgarwal-git)

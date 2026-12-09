@@ -3682,6 +3682,28 @@ function SettingsSheet({
                         </div>
                     )}
                 </div>
+
+                {/* Colophon */}
+                <div
+                    className={`pt-4 border-t text-center font-mono-tech text-[10px] tracking-[0.14em] uppercase space-y-1 ${isDark ? 'border-white/10 text-zinc-400' : 'border-black/10 text-zinc-600'
+                        }`}
+                >
+                    <div>CO.RIDE v1.0 · OFFLINE-FIRST PWA</div>
+                    <div>
+                        BUILT BY{' '}
+                        <a
+                            href="https://github.com/ArchitAgarwal-git"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`no-underline font-bold transition-colors ${isDark
+                                    ? 'text-zinc-200 hover:text-[#FF5A60]'
+                                    : 'text-[#0A0A0B] hover:text-[#D71921]'
+                                }`}
+                        >
+                            ARCHIT AGARWAL
+                        </a>
+                    </div>
+                </div>
             </div>
         </BottomSheet>
     );
