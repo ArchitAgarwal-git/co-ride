@@ -16,9 +16,7 @@
 </p>
 
 <p>
-  <strong><a href="https://co-ride.vercel.app">Live App — Launch Co.Ride</a></strong>
-  <br />
-  <sub><em>Placeholder deployment URL — update after linking your Vercel project.</em></sub>
+  <strong><a href="https://co-ride.byarchit.workers.dev">Live App — Launch Co.Ride</a></strong>
 </p>
 
 </div>
