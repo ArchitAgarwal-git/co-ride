@@ -36,6 +36,7 @@ const STORAGE_KEY = 'coride_state_v1';
 const ONBOARDED_KEY = 'coride_onboarded_v1';
 const DEMO_MODE_KEY = 'coride_demo_mode';
 const INSTALL_DISMISSED_KEY = 'coride_install_dismissed';
+const SIMPLIFY_DEBTS_KEY = 'coride_simplify_debts';
 const LEGACY_STORAGE_KEYS = ['nothing_carpool_os_v1', 'poolos', 'pool_os', 'poolos_v1', 'pool_os_v1'];
 
 const getDefaultTimeOfDay = () => (new Date().getHours() < 14 ? 'MORNING' : 'EVENING');
@@ -349,6 +350,70 @@ function simplifyDebts(statsMap) {
 }
 
 /**
+ * Direct (Pairwise) Settlement Engine in exact integer paise.
+ * - Uses the same deterministic remainder distribution across sorted unique riders.
+ * - Accumulates directed debts (rider -> payer) without rerouting through third parties.
+ * - Deducts partial/individual transfer settlements directly from matching (fromId -> toId)
+ *   pairs (netting inversely if over-settled) and nets each unordered pair (A, B) bilaterally.
+ */
+function calculateDirectTransfers(trips, individualSettlements = []) {
+    const pairNet = {};
+
+    const addDirected = (fromId, toId, deltaPaise) => {
+        if (!fromId || !toId || fromId === toId || deltaPaise === 0) return;
+        const [u, v, sign] = fromId < toId ? [fromId, toId, 1] : [toId, fromId, -1];
+        if (!pairNet[u]) pairNet[u] = {};
+        pairNet[u][v] = (pairNet[u][v] || 0) + sign * deltaPaise;
+    };
+
+    trips.forEach((trip) => {
+        const amountPaise = Math.round(trip.amountPaise || 0);
+        if (amountPaise <= 0 || !trip.riderIds || trip.riderIds.length === 0) return;
+
+        const sortedRiders = [...new Set(trip.riderIds)].sort();
+        const count = sortedRiders.length;
+        if (count === 0) return;
+        const baseShare = Math.floor(amountPaise / count);
+        const remainder = amountPaise % count;
+
+        sortedRiders.forEach((riderId, idx) => {
+            if (riderId === trip.payerId) return;
+            const share = baseShare + (idx < remainder ? 1 : 0);
+            if (share > 0) {
+                addDirected(riderId, trip.payerId, share);
+            }
+        });
+    });
+
+    individualSettlements.forEach((s) => {
+        if (s.type !== 'transfer') return;
+        const settledPaise = Math.round(s.amountPaise || 0);
+        if (settledPaise === 0) return;
+        addDirected(s.fromId, s.toId, -settledPaise);
+    });
+
+    const transfers = [];
+    Object.entries(pairNet).forEach(([u, neighbors]) => {
+        Object.entries(neighbors).forEach(([v, net]) => {
+            if (net > 0) {
+                transfers.push({ fromId: u, toId: v, amountPaise: net });
+            } else if (net < 0) {
+                transfers.push({ fromId: v, toId: u, amountPaise: -net });
+            }
+        });
+    });
+
+    transfers.sort(
+        (a, b) =>
+            b.amountPaise - a.amountPaise ||
+            a.fromId.localeCompare(b.fromId) ||
+            a.toId.localeCompare(b.toId)
+    );
+
+    return transfers;
+}
+
+/**
  * Removes unarchived partial transfer settlements that become orphaned or oversized
  * when underlying trips are edited or deleted.
  */
@@ -371,10 +436,27 @@ function pruneOrphanedTransfers(nextTrips, prevSettlements, friendsList) {
         if (periodUnsettled.length === 0) return;
 
         const rawStats = calculateBalances(periodUnsettled, friendsList, []);
+        const rawDirectMap = {};
+        calculateDirectTransfers(periodUnsettled, []).forEach((tr) => {
+            rawDirectMap[`${tr.fromId}->${tr.toId}`] = tr.amountPaise;
+        });
+
         const usedFrom = {};
         const usedTo = {};
+        const usedPair = {};
 
         list.forEach((s) => {
+            if (s.mode === 'direct') {
+                const pairKey = `${s.fromId}->${s.toId}`;
+                const rawPairDebt = rawDirectMap[pairKey] || 0;
+                const nextPairUsed = (usedPair[pairKey] || 0) + s.amountPaise;
+                if (rawPairDebt > 0 && nextPairUsed <= rawPairDebt) {
+                    usedPair[pairKey] = nextPairUsed;
+                    keepIds.add(s.id);
+                }
+                return;
+            }
+
             const rawFromNet = rawStats[s.fromId]?.netPaise || 0;
             const rawToNet = rawStats[s.toId]?.netPaise || 0;
             const nextFromUsed = (usedFrom[s.fromId] || 0) + s.amountPaise;
@@ -654,6 +736,7 @@ export default function App() {
 
         let shouldShowOnboarding = false;
         let demoMode = false;
+        let simplifyDebts = false;
         try {
             const hasExistingData = state.friends.length > 0 || state.trips.length > 0;
             const alreadyOnboarded = localStorage.getItem(ONBOARDED_KEY) === 'true';
@@ -662,11 +745,12 @@ export default function App() {
             }
             shouldShowOnboarding = !alreadyOnboarded && !hasExistingData;
             demoMode = localStorage.getItem(DEMO_MODE_KEY) === 'true';
+            simplifyDebts = localStorage.getItem(SIMPLIFY_DEBTS_KEY) === 'true';
         } catch {
             shouldShowOnboarding = false;
         }
 
-        return { ...state, shouldShowOnboarding, demoMode };
+        return { ...state, shouldShowOnboarding, demoMode, simplifyDebts };
     };
 
     const initial = useMemo(() => loadState(), []);
@@ -680,6 +764,7 @@ export default function App() {
     const [lastPayerId, setLastPayerId] = useState(initial.lastPayerId);
     const [lastRiderIds, setLastRiderIds] = useState(initial.lastRiderIds);
     const [demoMode, setDemoMode] = useState(initial.demoMode);
+    const [simplifyDebtsEnabled, setSimplifyDebtsEnabled] = useState(initial.simplifyDebts);
 
     const [activeTab, setActiveTab] = useState('log'); // 'log' | 'feed' | 'weekly' | 'crew'
     const [toast, setToast] = useState(null);
@@ -801,6 +886,14 @@ export default function App() {
             console.error('Failed to save state', e);
         }
     }, [friends, trips, settlements, presets, currency, theme, lastPayerId, lastRiderIds]);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(SIMPLIFY_DEBTS_KEY, simplifyDebtsEnabled ? 'true' : 'false');
+        } catch {
+            // ignore storage errors
+        }
+    }, [simplifyDebtsEnabled]);
 
     const showToast = (text, accent = 'red') => {
         setToast({ id: Date.now(), text, accent });
@@ -1014,7 +1107,13 @@ export default function App() {
         [periodTrips, friends]
     );
 
-    const activeTransfers = useMemo(() => simplifyDebts(activeStatsMap), [activeStatsMap]);
+    const activeTransfers = useMemo(
+        () =>
+            simplifyDebtsEnabled
+                ? simplifyDebts(activeStatsMap)
+                : calculateDirectTransfers(unsettledPeriodTrips, periodTransferSettlements),
+        [simplifyDebtsEnabled, activeStatsMap, unsettledPeriodTrips, periodTransferSettlements]
+    );
 
     const totalPeriodSpendPaise = useMemo(
         () => periodTrips.reduce((sum, t) => sum + (t.amountPaise || 0), 0),
@@ -1030,9 +1129,23 @@ export default function App() {
         return res;
     }, [periodTrips]);
 
-    const meNetPaise = meFriend ? activeStatsMap[meFriend.id]?.netPaise || 0 : 0;
-    const meToPayPaise = meNetPaise < 0 ? -meNetPaise : 0;
-    const meToReceivePaise = meNetPaise > 0 ? meNetPaise : 0;
+    const meToPayPaise = useMemo(() => {
+        if (!meFriend) return 0;
+        return activeTransfers.reduce(
+            (sum, tr) => (tr.fromId === meFriend.id ? sum + tr.amountPaise : sum),
+            0
+        );
+    }, [activeTransfers, meFriend]);
+
+    const meToReceivePaise = useMemo(() => {
+        if (!meFriend) return 0;
+        return activeTransfers.reduce(
+            (sum, tr) => (tr.toId === meFriend.id ? sum + tr.amountPaise : sum),
+            0
+        );
+    }, [activeTransfers, meFriend]);
+
+    const meNetPaise = meToReceivePaise - meToPayPaise;
 
     const meTransfers = useMemo(() => {
         if (!meFriend) return [];
@@ -1044,6 +1157,7 @@ export default function App() {
         const newSettlement = {
             id: uid(),
             type: 'transfer',
+            mode: simplifyDebtsEnabled ? 'simplified' : 'direct',
             periodKey,
             fromId: transfer.fromId,
             toId: transfer.toId,
@@ -1051,11 +1165,12 @@ export default function App() {
             timestamp: Date.now(),
             archivedWithWeek: false,
         };
-        const nextStats = calculateBalances(unsettledPeriodTrips, friends, [
-            ...periodTransferSettlements,
-            newSettlement,
-        ]);
-        const remainingTransfers = simplifyDebts(nextStats);
+        const nextPeriodTransfers = [...periodTransferSettlements, newSettlement];
+        const remainingTransfers = simplifyDebtsEnabled
+            ? simplifyDebts(
+                  calculateBalances(unsettledPeriodTrips, friends, nextPeriodTransfers)
+              )
+            : calculateDirectTransfers(unsettledPeriodTrips, nextPeriodTransfers);
 
         if (remainingTransfers.length === 0 && unsettledPeriodTrips.length > 0) {
             const tripIds = new Set(unsettledPeriodTrips.map((t) => t.id));
@@ -1235,7 +1350,10 @@ export default function App() {
             );
         });
 
-        lines.push(``, `*SETTLEMENT TRANSFERS*`);
+        lines.push(
+            ``,
+            `*SETTLEMENT TRANSFERS (${simplifyDebtsEnabled ? 'SIMPLIFIED' : 'DIRECT'})*`
+        );
         if (activeTransfers.length === 0) {
             lines.push(`✅ All settled up! ${currencyObj.symbol}0.00 remaining.`);
         } else {
@@ -2143,11 +2261,13 @@ export default function App() {
                                                     className={`font-mono-tech text-[10px] mt-1 uppercase ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                         }`}
                                                 >
-                                                    {meNetPaise > 0
-                                                        ? 'OWED TO YOU THIS PERIOD'
-                                                        : meNetPaise < 0
-                                                            ? 'YOU OWE THIS PERIOD'
-                                                            : 'ALL SQUARED UP'}
+                                                    {meToPayPaise === 0 && meToReceivePaise === 0
+                                                        ? 'ALL SETTLED'
+                                                        : meNetPaise > 0
+                                                            ? 'OWED TO YOU THIS PERIOD'
+                                                            : meNetPaise < 0
+                                                                ? 'YOU OWE THIS PERIOD'
+                                                                : 'PAY & COLLECT BALANCED'}
                                                 </p>
                                             </div>
 
@@ -2342,21 +2462,72 @@ export default function App() {
                                             </div>
                                         </div>
 
-                                        {/* Smart Group Settlement (Min-Transactions) */}
+                                        {/* Group Settlement Hub (Direct Pairwise / Optional Min-Transactions) */}
                                         <div
                                             className={`rounded-3xl border p-4 space-y-4 ${isDark ? 'bg-[#141416] border-white/10' : 'bg-white border-black/10'
                                                 }`}
                                         >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-dot text-sm tracking-[0.14em] uppercase">
-                                                    SMART SETTLEMENT
-                                                </span>
-                                                <span
-                                                    className={`font-mono-tech text-[10px] shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-600'
+                                            <div className="space-y-2">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <span className="font-dot text-sm tracking-[0.14em] uppercase">
+                                                            SETTLEMENTS
+                                                        </span>
+                                                        <span
+                                                            className={`font-mono-tech text-[10px] shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-600'
+                                                                }`}
+                                                        >
+                                                            · {activeTransfers.length} TRANSFER{activeTransfers.length === 1 ? '' : 'S'}
+                                                        </span>
+                                                    </div>
+
+                                                    <div
+                                                        role="group"
+                                                        aria-label="Settlement Mode"
+                                                        className={`inline-flex items-center p-0.5 rounded-full border shrink-0 ${isDark
+                                                                ? 'bg-[#0A0A0B] border-white/10'
+                                                                : 'bg-[#F2F2F0] border-black/10'
+                                                            }`}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setSimplifyDebtsEnabled(false)}
+                                                            aria-pressed={!simplifyDebtsEnabled}
+                                                            className={`px-2.5 py-1 rounded-full font-mono-tech text-[9.5px] font-bold tracking-wider transition-all ${!simplifyDebtsEnabled
+                                                                    ? 'bg-[#D71921] text-white shadow-sm'
+                                                                    : isDark
+                                                                        ? 'text-zinc-400 hover:text-white'
+                                                                        : 'text-zinc-600 hover:text-[#0A0A0B]'
+                                                                }`}
+                                                        >
+                                                            DIRECT
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setSimplifyDebtsEnabled(true)}
+                                                            aria-pressed={simplifyDebtsEnabled}
+                                                            className={`px-2.5 py-1 rounded-full font-mono-tech text-[9.5px] font-bold tracking-wider transition-all ${simplifyDebtsEnabled
+                                                                    ? isDark
+                                                                        ? 'bg-white text-[#0A0A0B] shadow-sm'
+                                                                        : 'bg-[#0A0A0B] text-white shadow-sm'
+                                                                    : isDark
+                                                                        ? 'text-zinc-400 hover:text-white'
+                                                                        : 'text-zinc-600 hover:text-[#0A0A0B]'
+                                                                }`}
+                                                        >
+                                                            SIMPLIFIED
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                <p
+                                                    className={`font-mono-tech text-[9.5px] tracking-wide uppercase leading-snug ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                         }`}
                                                 >
-                                                    {activeTransfers.length} TRANSFER{activeTransfers.length === 1 ? '' : 'S'}
-                                                </span>
+                                                    {simplifyDebtsEnabled
+                                                        ? 'MINIMIZES TOTAL TRANSFERS ACROSS THE WHOLE GROUP'
+                                                        : 'EACH RIDER SETTLES DIRECTLY WITH WHO PAID FOR THEIR RIDE'}
+                                                </p>
                                             </div>
 
                                             {activeTransfers.length === 0 ? (
@@ -2896,7 +3067,9 @@ export default function App() {
                         </div>
 
                         <div className="space-y-1.5">
-                            <div className="text-[10px] text-zinc-600 font-bold">SETTLEMENT TRANSFERS</div>
+                            <div className="text-[10px] text-zinc-600 font-bold">
+                                SETTLEMENT TRANSFERS · {simplifyDebtsEnabled ? 'SIMPLIFIED' : 'DIRECT'}
+                            </div>
                             {activeTransfers.length === 0 ? (
                                 <div className="text-[#047857] font-bold">● ALL SETTLED · {currencyObj.symbol}0.00 DUE</div>
                             ) : (
@@ -2950,6 +3123,7 @@ export default function App() {
                         exportedAt: new Date().toISOString(),
                         currency,
                         theme,
+                        simplifyDebts: simplifyDebtsEnabled,
                         friends,
                         trips,
                         settlements,
@@ -3003,6 +3177,7 @@ export default function App() {
                         if (parsed.theme === 'light' || parsed.theme === 'dark') {
                             setTheme(parsed.theme);
                         }
+                        setSimplifyDebtsEnabled(parsed.simplifyDebts === true);
                         setLastPayerId(restoredMe?.id || null);
                         setLastRiderIds(restoredIds);
                         setLogPayerId(restoredMe?.id || '');
