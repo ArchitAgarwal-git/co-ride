@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useRegisterSW } from 'virtual:pwa-register/react';
 import {
     Sun,
     Moon,
@@ -903,7 +904,170 @@ export default function App() {
         };
     }, []);
 
-    const showInstallBanner = Boolean(deferredInstallPrompt) && !isStandalone && !installDismissed;
+    // Native PWA Update Detection & One-Tap Reload
+    const swUrlRef = useRef('');
+    const swRegistrationRef = useRef(null);
+    const lastUpdateCheckRef = useRef(0);
+    const reloadingRef = useRef(false);
+    const checkForUpdatesRef = useRef(() => {});
+    const [checkingUpdates, setCheckingUpdates] = useState(false);
+    const [updateDismissed, setUpdateDismissed] = useState(false);
+
+    const {
+        needRefresh: [needRefresh, setNeedRefresh],
+        updateServiceWorker,
+    } = useRegisterSW({
+        onNeedRefresh() {
+            setUpdateDismissed(false);
+        },
+        onNeedReload() {
+            if (reloadingRef.current) return;
+            reloadingRef.current = true;
+            window.location.reload();
+        },
+        onRegisteredSW(swUrl, registration) {
+            swUrlRef.current = swUrl || '';
+            swRegistrationRef.current = registration || null;
+        },
+        onRegisterError(error) {
+            console.error('SW registration error', error);
+        },
+    });
+
+    const checkForUpdates = async ({ manual = false } = {}) => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            if (manual) showToast('OFFLINE · CANNOT CHECK UPDATES', 'red');
+            return;
+        }
+
+        const now = Date.now();
+        if (!manual && now - lastUpdateCheckRef.current < 60000) {
+            return;
+        }
+
+        let registration = swRegistrationRef.current;
+        if (!registration && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            try {
+                registration = await navigator.serviceWorker.getRegistration();
+                if (registration) swRegistrationRef.current = registration;
+            } catch {
+                // ignore lookup failure
+            }
+        }
+
+        if (!registration) {
+            if (manual) {
+                window.location.reload();
+            }
+            return;
+        }
+
+        lastUpdateCheckRef.current = now;
+        if (manual) setCheckingUpdates(true);
+
+        try {
+            const targetUrl = swUrlRef.current || '/sw.js';
+            try {
+                await fetch(targetUrl, {
+                    cache: 'no-store',
+                    headers: { 'cache-control': 'no-cache' },
+                });
+            } catch {
+                // Proceed to registration.update() even if preflight fetch hits network nuance
+            }
+
+            await registration.update();
+
+            if (registration.waiting) {
+                setNeedRefresh(true);
+            }
+
+            if (manual && !registration.waiting && !registration.installing) {
+                showToast('ALREADY ON LATEST VERSION', 'emerald');
+            }
+        } catch {
+            if (manual) {
+                showToast('UPDATE CHECK FAILED · TRY AGAIN', 'red');
+            }
+        } finally {
+            if (manual) setCheckingUpdates(false);
+        }
+    };
+
+    useEffect(() => {
+        checkForUpdatesRef.current = checkForUpdates;
+    });
+
+    const applyAppUpdate = async () => {
+        const triggerReloadOnce = () => {
+            if (reloadingRef.current) return;
+            reloadingRef.current = true;
+            window.location.reload();
+        };
+
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('controllerchange', triggerReloadOnce, {
+                once: true,
+            });
+        }
+
+        const fallbackTimer = setTimeout(triggerReloadOnce, 800);
+
+        try {
+            await updateServiceWorker(true);
+        } catch {
+            clearTimeout(fallbackTimer);
+            triggerReloadOnce();
+        }
+    };
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                checkForUpdatesRef.current({ manual: false });
+            }
+        };
+
+        const handleOnline = () => {
+            checkForUpdatesRef.current({ manual: false });
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('online', handleOnline);
+        const intervalId = setInterval(() => {
+            checkForUpdatesRef.current({ manual: false });
+        }, 30 * 60 * 1000);
+
+        return () => {
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('online', handleOnline);
+            clearInterval(intervalId);
+        };
+    }, []);
+
+    const showUpdateBanner = Boolean(needRefresh) && !updateDismissed;
+    const showInstallBanner = Boolean(deferredInstallPrompt) && !isStandalone && !installDismissed && !showUpdateBanner;
+    const activeBottomPill = showUpdateBanner
+        ? {
+              key: 'pwa-update-pill',
+              label: 'UPDATE READY',
+              actionLabel: 'UPDATE',
+              onAction: applyAppUpdate,
+              onDismiss: () => setUpdateDismissed(true),
+              dismissLabel: 'Dismiss update pill',
+          }
+        : showInstallBanner
+          ? {
+                key: 'pwa-install-pill',
+                label: 'INSTALL CO.RIDE FOR OFFLINE USE',
+                actionLabel: 'INSTALL',
+                onAction: handleInstallClick,
+                onDismiss: handleDismissInstall,
+                dismissLabel: 'Dismiss install banner',
+            }
+          : null;
 
     const handleInstallClick = async () => {
         if (!deferredInstallPrompt) return;
@@ -1532,7 +1696,7 @@ export default function App() {
                             exit={{ opacity: 0, y: -16, scale: 0.94 }}
                             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                             style={{ top: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
-                            className="fixed left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw]"
+                            className="fixed left-1/2 -translate-x-1/2 z-[60] w-max max-w-[90vw]"
                         >
                             <div
                                 className={`flex items-center gap-2.5 px-4 py-2 rounded-full border backdrop-blur-xl shadow-xl font-mono-tech text-[11px] tracking-wider uppercase ${isDark
@@ -1601,7 +1765,7 @@ export default function App() {
                 <main
                     className="flex-1 px-4 pt-4"
                     style={{
-                        paddingBottom: showInstallBanner
+                        paddingBottom: activeBottomPill
                             ? 'calc(env(safe-area-inset-bottom, 0px) + 156px)'
                             : 'calc(env(safe-area-inset-bottom, 0px) + 112px)',
                     }}
@@ -2936,11 +3100,12 @@ export default function App() {
                 </main>
 
                 {/* ============================================================
-            PWA INSTALL BANNER (ABOVE BOTTOM DOCK)
+            PWA UPDATE READY PILL & INSTALL BANNER (ABOVE BOTTOM DOCK)
            ============================================================ */}
                 <AnimatePresence>
-                    {showInstallBanner && (
+                    {activeBottomPill && (
                         <motion.div
+                            key={activeBottomPill.key}
                             initial={{ opacity: 0, y: 16, scale: 0.98 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -2957,21 +3122,21 @@ export default function App() {
                                 <div className="flex items-center gap-2 min-w-0">
                                     <span className="w-2 h-2 rounded-full bg-[#D71921] shrink-0 animate-pulse" />
                                     <span className="font-mono-tech text-[9.5px] font-bold tracking-wider uppercase truncate">
-                                        INSTALL CO.RIDE FOR OFFLINE USE
+                                        {activeBottomPill.label}
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-1 shrink-0">
                                     <button
                                         type="button"
-                                        onClick={handleInstallClick}
+                                        onClick={activeBottomPill.onAction}
                                         className="px-3 py-1 rounded-full bg-[#D71921] hover:bg-[#c0151c] text-white font-mono-tech text-[9.5px] font-bold tracking-wider transition-transform active:scale-95"
                                     >
-                                        INSTALL
+                                        {activeBottomPill.actionLabel}
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={handleDismissInstall}
-                                        aria-label="Dismiss install banner"
+                                        onClick={activeBottomPill.onDismiss}
+                                        aria-label={activeBottomPill.dismissLabel}
                                         className={`p-1.5 rounded-full transition-colors ${isDark
                                                 ? 'text-zinc-400 hover:text-white hover:bg-white/10'
                                                 : 'text-zinc-500 hover:text-black hover:bg-black/5'
@@ -3202,6 +3367,10 @@ export default function App() {
                     onClose={() => setSettingsOpen(false)}
                     isDark={isDark}
                     onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
+                    needRefresh={needRefresh}
+                    checkingUpdates={checkingUpdates}
+                    onCheckForUpdates={() => checkForUpdates({ manual: true })}
+                    onApplyUpdate={applyAppUpdate}
                     currency={currency}
                     currencyObj={currencyObj}
                     onChangeCurrency={(nextCode) => {
@@ -3726,6 +3895,10 @@ function SettingsSheet({
     onClose,
     isDark,
     onToggleTheme,
+    needRefresh,
+    checkingUpdates,
+    onCheckForUpdates,
+    onApplyUpdate,
     currency,
     currencyObj,
     onChangeCurrency,
@@ -3986,6 +4159,47 @@ function SettingsSheet({
                                 CONFIRM WIPE
                             </button>
                         </div>
+                    )}
+                </div>
+
+                {/* App Updates */}
+                <div
+                    className={`pt-4 border-t border-dashed flex items-center justify-between gap-3 ${isDark ? 'border-white/10' : 'border-black/10'
+                        }`}
+                >
+                    <div className="min-w-0">
+                        <div className="font-mono-tech text-xs font-bold">APP UPDATES</div>
+                        <div
+                            className={`font-mono-tech text-[10px] truncate ${needRefresh
+                                    ? isDark
+                                        ? 'text-[#FF5A60] font-bold'
+                                        : 'text-[#B91C1C] font-bold'
+                                    : labelMuted
+                                }`}
+                        >
+                            {needRefresh ? 'UPDATE READY' : 'PWA OFFLINE CACHE ACTIVE'}
+                        </div>
+                    </div>
+                    {needRefresh ? (
+                        <button
+                            type="button"
+                            onClick={onApplyUpdate}
+                            className="px-3.5 py-2 rounded-full bg-[#D71921] hover:bg-[#c0151c] text-white font-mono-tech text-[10px] font-bold tracking-wider shrink-0 transition-transform active:scale-95"
+                        >
+                            UPDATE NOW
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={onCheckForUpdates}
+                            disabled={checkingUpdates}
+                            className={`px-3.5 py-2 rounded-full border font-mono-tech text-[10px] font-bold tracking-wider shrink-0 transition-transform active:scale-95 disabled:opacity-60 ${isDark
+                                    ? 'bg-[#1E1E22] border-white/15 text-zinc-200 hover:border-white/30'
+                                    : 'bg-[#F2F2F0] border-black/15 text-[#0A0A0B] hover:border-black/30'
+                                }`}
+                        >
+                            {checkingUpdates ? 'CHECKING...' : 'CHECK FOR UPDATES'}
+                        </button>
                     )}
                 </div>
 
