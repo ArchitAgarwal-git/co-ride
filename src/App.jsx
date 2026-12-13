@@ -591,6 +591,93 @@ function createSampleData() {
 // ============================================================================
 // REUSABLE UI PRIMITIVES
 // ============================================================================
+const DOT_RUPEE_COORDS = [
+    // Row 0 (top bar): cols 0, 1, 2, 3, 4
+    [0, 0], [1, 0], [2, 0], [3, 0], [4, 0],
+    // Row 1 (upper loop): col 3
+    [3, 1],
+    // Row 2 (middle bar): cols 0, 1, 2, 3, 4
+    [0, 2], [1, 2], [2, 2], [3, 2], [4, 2],
+    // Row 3 (lower loop): col 3
+    [3, 3],
+    // Row 4 (loop base): cols 0, 1, 2
+    [0, 4], [1, 4], [2, 4],
+    // Row 5 (diagonal): col 1
+    [1, 5],
+    // Row 6 (diagonal): col 2
+    [2, 6],
+    // Row 7 (diagonal): col 3
+    [3, 7],
+];
+
+function CurrencySymbol({ symbol = '₹', variant = 'mono', className = '' }) {
+    if (symbol !== '₹' || variant === 'sans') {
+        return <span className={className}>{symbol}</span>;
+    }
+
+    if (variant === 'dot') {
+        return (
+            <span className="inline">
+                <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 32"
+                    fill="currentColor"
+                    className={`h-[0.74em] w-auto inline-block align-[-0.015em] mr-[0.12em] ${className}`}
+                >
+                    {DOT_RUPEE_COORDS.map(([col, row]) => (
+                        <circle
+                            key={`${col}-${row}`}
+                            cx={2 + col * 4}
+                            cy={2 + row * 4}
+                            r={1.72}
+                        />
+                    ))}
+                </svg>
+                <span className="sr-only">₹</span>
+            </span>
+        );
+    }
+
+    return (
+        <span className="inline">
+            <svg
+                aria-hidden="true"
+                viewBox="0 0 16 22"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="square"
+                strokeLinejoin="miter"
+                className={`h-[0.76em] w-auto inline-block align-[-0.06em] mr-[0.15em] ${className}`}
+            >
+                <path d="M2.5 2.5 H13.5" />
+                <path d="M2.5 7.5 H13.5" />
+                <path d="M6.5 2.5 H9 L11 4.5 V10.5 L9 12.5 H4.2 L11.5 19.5" />
+            </svg>
+            <span className="sr-only">₹</span>
+        </span>
+    );
+}
+
+function Money({ paise, currency, variant = 'mono', showSign = false, compact = false, className = '' }) {
+    const symbol = typeof currency === 'string' ? currency : currency?.symbol || '₹';
+    const safePaise = Math.round(paise || 0);
+    const absPaise = Math.abs(safePaise);
+    const isWhole = compact && absPaise % 100 === 0;
+    const numericStr = isWhole ? String(absPaise / 100) : (absPaise / 100).toFixed(2);
+    const sign = safePaise < 0 ? '-' : showSign && safePaise > 0 ? '+' : '';
+
+    return (
+        <span
+            className={`whitespace-nowrap ${variant === 'mono' ? 'tabular-nums' : ''} ${className}`}
+        >
+            {sign}
+            <CurrencySymbol symbol={symbol} variant={variant} />
+            {numericStr}
+        </span>
+    );
+}
+
 function Avatar({ friend, size = 'md', isDark }) {
     const styleObj = AVATAR_STYLES.find((s) => s.id === friend?.avatarStyle) || AVATAR_STYLES[0];
     const sizeClass =
@@ -1653,7 +1740,7 @@ export default function App() {
                                             {/* Oversized Doto Input */}
                                             <div className="flex items-baseline justify-center gap-1.5 py-2 min-w-0">
                                                 <span className="font-dot text-3xl sm:text-4xl text-[#D71921] font-bold shrink-0">
-                                                    {currencyObj.symbol}
+                                                    <CurrencySymbol symbol={currencyObj.symbol} variant="dot" className="!mr-0" />
                                                 </span>
                                                 <input
                                                     id="log-fare-input"
@@ -1689,7 +1776,7 @@ export default function App() {
                                                                     : 'bg-[#F2F2F0] border-black/10 text-zinc-700 hover:border-black/30'
                                                             }`}
                                                     >
-                                                        {currencyObj.symbol}{p}
+                                                        <CurrencySymbol symbol={currencyObj.symbol} variant="mono" />{p}
                                                     </button>
                                                 ))}
                                             </div>
@@ -1865,7 +1952,7 @@ export default function App() {
                                                     }`}
                                             >
                                                 <span className="truncate">
-                                                    {fmtCompact(logAmountPaise)} ÷ {logRiderIds.length} RIDER
+                                                    <Money paise={logAmountPaise} currency={currencyObj} variant="mono" compact /> ÷ {logRiderIds.length} RIDER
                                                     {logRiderIds.length === 1 ? '' : 'S'}
                                                 </span>
                                                 <motion.span
@@ -1875,7 +1962,7 @@ export default function App() {
                                                     className={`font-bold shrink-0 ${isDark ? 'text-[#10B981]' : 'text-[#047857]'
                                                         }`}
                                                 >
-                                                    = {fmt(logPerRiderPaise)} / EACH
+                                                    = <Money paise={logPerRiderPaise} currency={currencyObj} variant="mono" /> / EACH
                                                 </motion.span>
                                             </div>
 
@@ -2093,13 +2180,13 @@ export default function App() {
 
                                                                 <div className="text-right shrink-0">
                                                                     <div className="font-dot text-2xl font-bold leading-none">
-                                                                        {fmtCompact(trip.amountPaise)}
+                                                                        <Money paise={trip.amountPaise} currency={currencyObj} variant="dot" compact />
                                                                     </div>
                                                                     <div
                                                                         className={`font-mono-tech text-[10px] mt-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                                             }`}
                                                                     >
-                                                                        {fmt(perRider)}/ea
+                                                                        <Money paise={perRider} currency={currencyObj} variant="mono" />/ea
                                                                     </div>
                                                                 </div>
                                                             </div>
@@ -2236,7 +2323,7 @@ export default function App() {
                                                     className={`font-mono-tech text-[10px] shrink-0 whitespace-nowrap ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                         }`}
                                                 >
-                                                    {periodTrips.length} TRIP{periodTrips.length === 1 ? '' : 'S'} · {fmtCompact(totalPeriodSpendPaise)}
+                                                    {periodTrips.length} TRIP{periodTrips.length === 1 ? '' : 'S'} · <Money paise={totalPeriodSpendPaise} currency={currencyObj} variant="mono" compact />
                                                 </span>
                                             </div>
 
@@ -2255,7 +2342,7 @@ export default function App() {
                                                                 : ''
                                                         }`}
                                                 >
-                                                    {fmt(meNetPaise, true)}
+                                                    <Money paise={meNetPaise} currency={currencyObj} variant="dot" showSign />
                                                 </div>
                                                 <p
                                                     className={`font-mono-tech text-[10px] mt-1 uppercase ${isDark ? 'text-zinc-400' : 'text-zinc-600'
@@ -2286,7 +2373,7 @@ export default function App() {
                                                         TO PAY
                                                     </div>
                                                     <div className="font-dot text-xl sm:text-2xl font-bold mt-1 truncate">
-                                                        {fmt(meToPayPaise)}
+                                                        <Money paise={meToPayPaise} currency={currencyObj} variant="dot" />
                                                     </div>
                                                 </div>
 
@@ -2303,7 +2390,7 @@ export default function App() {
                                                         TO RECEIVE
                                                     </div>
                                                     <div className="font-dot text-xl sm:text-2xl font-bold mt-1 truncate">
-                                                        {fmt(meToReceivePaise)}
+                                                        <Money paise={meToReceivePaise} currency={currencyObj} variant="dot" />
                                                     </div>
                                                 </div>
                                             </div>
@@ -2336,7 +2423,9 @@ export default function App() {
                                                                         ? `YOU PAY ${otherName.toUpperCase()}`
                                                                         : `${otherName.toUpperCase()} PAYS YOU`}
                                                                 </span>
-                                                                <span className="font-bold shrink-0">{fmt(tr.amountPaise)}</span>
+                                                                <span className="font-bold shrink-0">
+                                                                    <Money paise={tr.amountPaise} currency={currencyObj} variant="mono" />
+                                                                </span>
                                                             </div>
                                                         );
                                                     })}
@@ -2357,7 +2446,7 @@ export default function App() {
                                                     className={`font-mono-tech text-[10px] shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                         }`}
                                                 >
-                                                    TOTAL {fmtCompact(totalPeriodSpendPaise)}
+                                                    TOTAL <Money paise={totalPeriodSpendPaise} currency={currencyObj} variant="mono" compact />
                                                 </span>
                                             </div>
 
@@ -2395,19 +2484,19 @@ export default function App() {
                                                 >
                                                     <span className="flex items-center gap-1.5">
                                                         <span className="w-2 h-2 rounded-full bg-[#D71921]" />
-                                                        AM {fmtCompact(spendByTimeOfDay.MORNING)}
+                                                        AM <Money paise={spendByTimeOfDay.MORNING} currency={currencyObj} variant="mono" compact />
                                                     </span>
                                                     <span className="flex items-center gap-1.5">
                                                         <span
                                                             className={`w-2 h-2 rounded-full ${isDark ? 'bg-white' : 'bg-[#0A0A0B]'
                                                                 }`}
                                                         />
-                                                        PM {fmtCompact(spendByTimeOfDay.EVENING)}
+                                                        PM <Money paise={spendByTimeOfDay.EVENING} currency={currencyObj} variant="mono" compact />
                                                     </span>
                                                     {spendByTimeOfDay.OTHER > 0 && (
                                                         <span className="flex items-center gap-1.5">
                                                             <span className="w-2 h-2 rounded-full bg-zinc-500" />
-                                                            OTH {fmtCompact(spendByTimeOfDay.OTHER)}
+                                                            OTH <Money paise={spendByTimeOfDay.OTHER} currency={currencyObj} variant="mono" compact />
                                                         </span>
                                                     )}
                                                 </div>
@@ -2439,7 +2528,7 @@ export default function App() {
                                                                         className={`font-mono-tech text-[11px] shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                                             }`}
                                                                     >
-                                                                        {fmtCompact(share)} ({pct}%)
+                                                                        <Money paise={share} currency={currencyObj} variant="mono" compact /> ({pct}%)
                                                                     </span>
                                                                 </div>
                                                                 <div
@@ -2537,7 +2626,7 @@ export default function App() {
                                                             : 'border-black/10 bg-[#F2F2F0] text-[#047857]'
                                                         }`}
                                                 >
-                                                    ● ALL BALANCES SETTLED · {currencyObj.symbol}0.00 DUE
+                                                    ● ALL BALANCES SETTLED · <Money paise={0} currency={currencyObj} variant="mono" /> DUE
                                                 </div>
                                             ) : (
                                                 <div className="space-y-2">
@@ -2565,7 +2654,7 @@ export default function App() {
 
                                                                 <div className="flex items-center gap-2 shrink-0">
                                                                     <span className="font-mono-tech text-xs font-bold">
-                                                                        {fmt(tr.amountPaise)}
+                                                                        <Money paise={tr.amountPaise} currency={currencyObj} variant="mono" />
                                                                     </span>
                                                                     <button
                                                                         onClick={() => handleSettleTransfer(tr)}
@@ -2625,13 +2714,13 @@ export default function App() {
                                                                         className={`text-right truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                                             }`}
                                                                     >
-                                                                        {fmtCompact(tot.paidPaise)}
+                                                                        <Money paise={tot.paidPaise} currency={currencyObj} variant="mono" compact />
                                                                     </span>
                                                                     <span
                                                                         className={`text-right truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'
                                                                             }`}
                                                                     >
-                                                                        {fmtCompact(tot.sharePaise)}
+                                                                        <Money paise={tot.sharePaise} currency={currencyObj} variant="mono" compact />
                                                                     </span>
                                                                     <span
                                                                         className={`text-right font-bold truncate ${act.netPaise > 0
@@ -2647,7 +2736,7 @@ export default function App() {
                                                                                         : 'text-zinc-600'
                                                                             }`}
                                                                     >
-                                                                        {fmtCompact(act.netPaise)}
+                                                                        <Money paise={act.netPaise} currency={currencyObj} variant="mono" compact />
                                                                     </span>
                                                                 </div>
                                                             );
@@ -2687,7 +2776,12 @@ export default function App() {
                                                             className={`font-mono-tech text-[11px] font-bold shrink-0 ${isDark ? 'text-[#10B981]' : 'text-[#047857]'
                                                                 }`}
                                                         >
-                                                            {fmtCompact(s.type === 'period' ? s.totalPaise : s.amountPaise)}
+                                                            <Money
+                                                                paise={s.type === 'period' ? s.totalPaise : s.amountPaise}
+                                                                currency={currencyObj}
+                                                                variant="mono"
+                                                                compact
+                                                            />
                                                         </span>
                                                     </div>
                                                 ))}
@@ -3039,7 +3133,7 @@ export default function App() {
                                 {allUnsettledMode ? 'ALL UNSETTLED PERIOD' : formatWeekRange(selectedMonday)}
                             </div>
                             <div className="text-[10px] text-zinc-600">
-                                TRIPS: {periodTrips.length} · TOTAL: {fmt(totalPeriodSpendPaise)}
+                                TRIPS: {periodTrips.length} · TOTAL: <Money paise={totalPeriodSpendPaise} currency={currencyObj} variant="mono" />
                             </div>
                         </div>
 
@@ -3059,7 +3153,7 @@ export default function App() {
                                         <div key={f.id} className="flex justify-between gap-2 min-w-0">
                                             <span className="truncate">{f.name}</span>
                                             <span className="shrink-0">
-                                                {fmtCompact(tot.paidPaise)} / {fmtCompact(tot.sharePaise)}
+                                                <Money paise={tot.paidPaise} currency={currencyObj} variant="mono" compact /> / <Money paise={tot.sharePaise} currency={currencyObj} variant="mono" compact />
                                             </span>
                                         </div>
                                     );
@@ -3071,14 +3165,16 @@ export default function App() {
                                 SETTLEMENT TRANSFERS · {simplifyDebtsEnabled ? 'SIMPLIFIED' : 'DIRECT'}
                             </div>
                             {activeTransfers.length === 0 ? (
-                                <div className="text-[#047857] font-bold">● ALL SETTLED · {currencyObj.symbol}0.00 DUE</div>
+                                <div className="text-[#047857] font-bold">● ALL SETTLED · <Money paise={0} currency={currencyObj} variant="mono" /> DUE</div>
                             ) : (
                                 activeTransfers.map((tr, i) => (
                                     <div key={i} className="flex justify-between gap-2 font-bold min-w-0">
                                         <span className="truncate">
                                             {friendMap[tr.fromId]?.name} → {friendMap[tr.toId]?.name}
                                         </span>
-                                        <span className="shrink-0">{fmt(tr.amountPaise)}</span>
+                                        <span className="shrink-0">
+                                            <Money paise={tr.amountPaise} currency={currencyObj} variant="mono" />
+                                        </span>
                                     </div>
                                 ))
                             )}
@@ -3350,7 +3446,7 @@ function EditTripSheet({ trip, onClose, friends, isDark, currencyObj, onError, o
                     <div className="grid grid-cols-2 gap-3">
                         <div>
                             <label htmlFor="edit-trip-amount" className={`font-mono-tech text-[10px] block mb-1 ${labelMuted}`}>
-                                AMOUNT ({currencyObj.symbol})
+                                AMOUNT (<CurrencySymbol symbol={currencyObj.symbol} variant="mono" className="!mr-0" />)
                             </label>
                             <input
                                 id="edit-trip-amount"
@@ -3714,7 +3810,14 @@ function SettingsSheet({
                 <div className="space-y-2">
                     <div className="flex items-center justify-between">
                         <span className="font-mono-tech text-xs font-bold">CURRENCY</span>
-                        <span className={`font-mono-tech text-[10px] ${labelMuted}`}>{currencyObj.label}</span>
+                        <span className={`font-mono-tech text-[10px] ${labelMuted}`}>
+                            <CurrencySymbol
+                                symbol={currencyObj.symbol}
+                                variant="mono"
+                                className={currencyObj.symbol === '₹' ? '!mr-0' : ''}
+                            />{' '}
+                            {currencyObj.code}
+                        </span>
                     </div>
                     <div className="grid grid-cols-4 gap-1.5">
                         {CURRENCIES.map((c) => {
@@ -3731,7 +3834,12 @@ function SettingsSheet({
                                                 : 'bg-[#F2F2F0] border-black/10 text-zinc-700 hover:border-black/25'
                                         }`}
                                 >
-                                    {c.label}
+                                    <CurrencySymbol
+                                        symbol={c.symbol}
+                                        variant="mono"
+                                        className={c.symbol === '₹' ? '!mr-0' : ''}
+                                    />{' '}
+                                    {c.code}
                                 </button>
                             );
                         })}
@@ -3741,7 +3849,7 @@ function SettingsSheet({
                 {/* Quick-Fare Presets */}
                 <div className="space-y-2">
                     <label htmlFor="settings-presets-input" className={`font-mono-tech text-[10px] block ${labelMuted}`}>
-                        QUICK-FARE PRESETS (COMMA SEPARATED {currencyObj.symbol})
+                        QUICK-FARE PRESETS (COMMA SEPARATED <CurrencySymbol symbol={currencyObj.symbol} variant="mono" className="!mr-0" />)
                     </label>
                     <div className="flex gap-2">
                         <input
@@ -4116,7 +4224,12 @@ function OnboardingSheet({ open, isDark, initialCurrency, onComplete, onTryDemo,
                                                                         : 'bg-[#F2F2F0] border-black/10 text-zinc-700 hover:border-black/25'
                                                                 }`}
                                                         >
-                                                            {c.label}
+                                                            <CurrencySymbol
+                                                                symbol={c.symbol}
+                                                                variant="mono"
+                                                                className={c.symbol === '₹' ? '!mr-0' : ''}
+                                                            />{' '}
+                                                            {c.code}
                                                         </button>
                                                     );
                                                 })}
